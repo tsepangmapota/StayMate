@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "StayMate",
+    "slug": "staymate",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "staymate",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#0A0E14"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "StayMate uses your location to show nearby accommodation and roommates."
+      }
+    },
+    "android": {
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.RECORD_AUDIO"
+      ],
+      "package": "com.tsepang.staymate"
+    },
+    "plugins": [
+      "expo-location",
+      "expo-image-picker",
+      "expo-font"
+    ],
+    "extra": {
+      "apiUrl": "http://localhost:5000",
+      "firebaseApiKey": "AIzaSyCcCf6WvIT5PxWnlsYiDBMnXWy1geOzn80",
+      "firebaseAuthDomain": "staymate-2660d.firebaseapp.com",
+      "firebaseProjectId": "staymate-2660d",
+      "firebaseStorageBucket": "staymate-2660d.firebasestorage.app",
+      "firebaseMessagingSenderId": "96236604880",
+      "firebaseAppId": "1:96236604880:web:5f56da67dc002bc8697dd5",
+      "eas": {
+        "projectId": "a428fe76-6371-45ef-83c7-fa42357f0f30"
+      }
+    }
+  }
+}
