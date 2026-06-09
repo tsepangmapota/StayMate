@@ -1,0 +1,5 @@
+const { db, admin } = require('../config/firebase');
+const { FAVORITES } = require('../models/collections');
+async function listFavorites(req, res, next) { try { const snapshot = await db.collection(FAVORITES).where('userId', '==', req.user.id).get(); res.json({ favorites: snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })) }); } catch (error) { next(error); } }
+async function toggleFavorite(req, res, next) { try { const { targetId, type } = req.body; const existing = await db.collection(FAVORITES).where('userId', '==', req.user.id).where('targetId', '==', targetId).where('type', '==', type).limit(1).get(); if (!existing.empty) { await existing.docs[0].ref.delete(); return res.json({ saved: false }); } const favorite = { userId: req.user.id, targetId, type, createdAt: admin.firestore.FieldValue.serverTimestamp() }; const doc = await db.collection(FAVORITES).add(favorite); res.status(201).json({ saved: true, favorite: { id: doc.id, ...favorite } }); } catch (error) { next(error); } }
+module.exports = { listFavorites, toggleFavorite };

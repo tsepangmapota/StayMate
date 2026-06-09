@@ -1,0 +1,11 @@
+const { Router } = require('express');
+const { body } = require('express-validator');
+const { register, login, me, firebaseToken } = require('../controllers/authController');
+const { requireAuth } = require('../middleware/authMiddleware');
+const { validate } = require('../middleware/validate');
+const router = Router();
+router.post('/register', [body('name').trim().isLength({ min: 2 }), body('email').isEmail().normalizeEmail(), body('password').isLength({ min: 8 }), body('role').optional().isIn(['student', 'landlord'])], validate, register);
+router.post('/login', [body('email').isEmail().normalizeEmail(), body('password').notEmpty()], validate, login);
+router.get('/me', requireAuth, me);
+router.get('/firebase-token', requireAuth, firebaseToken);
+module.exports = router;

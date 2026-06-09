@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.expo/
+
+backend/.env
+backend/serviceAccountKey.json
+backend/serviceAccountKey*.json
+
+frontend/.expo/
+frontend/dist/
+frontend/dist-check/
+frontend/node_modules/
+backend/node_modules/

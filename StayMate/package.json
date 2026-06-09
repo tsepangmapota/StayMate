@@ -1,0 +1,12 @@
+{
+  "name": "staymate",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "backend:dev": "npm --prefix backend run dev",
+    "backend:start": "npm --prefix backend start",
+    "frontend:start": "npm --prefix frontend start",
+    "frontend:android": "npm --prefix frontend run android",
+    "frontend:web": "npm --prefix frontend run web"
+  }
+}

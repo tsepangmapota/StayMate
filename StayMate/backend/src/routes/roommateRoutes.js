@@ -1,0 +1,11 @@
+const { Router } = require('express');
+const { body } = require('express-validator');
+const { listRoommates, createRoommate, updateRoommate, deleteRoommate } = require('../controllers/roommateController');
+const { requireAuth } = require('../middleware/authMiddleware');
+const { validate } = require('../middleware/validate');
+const router = Router();
+router.get('/', listRoommates);
+router.post('/', requireAuth, [body('budget').isNumeric(), body('genderPreference').trim().notEmpty(), body('studyHabits').trim().notEmpty(), body('smokingPreference').trim().notEmpty(), body('preferredDistrict').trim().notEmpty(), body('bio').trim().isLength({ min: 10 })], validate, createRoommate);
+router.put('/:id', requireAuth, updateRoommate);
+router.delete('/:id', requireAuth, deleteRoommate);
+module.exports = router;
