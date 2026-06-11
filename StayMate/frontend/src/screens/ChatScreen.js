@@ -23,8 +23,27 @@ export default function ChatScreen({ route, navigation }) {
   const { messages, sendMessage, markMessageRead, recordRecentlyViewed, preferences } = useData();
   const room = route.params?.room;
   const profile = route.params?.profile;
-  const threadId = route.params?.threadId || room?.id || profile?.id || 'general';
-  const recipientId = route.params?.recipientId || room?.ownerId || profile?.userId || 'support';
+
+  // recipientId MUST be the other user's uid (student<->landlord).
+  // Route params historically varied (room ownerId / profile userId), so harden it.
+  const resolvedRecipientId = (() => {
+    const raw = route.params?.recipientId ?? room?.ownerId ?? profile?.userId ?? profile?.id;
+    if (!raw) return 'support';
+    return typeof raw === 'string' ? raw : String(raw);
+  })();
+
+  // Deterministic thread id so both sides end up in the same conversation.
+  // Compute using the real current user id + resolved recipient uid.
+  const canonicalThreadId = (() => {
+    const uidA = user?.id;
+    const uidB = resolvedRecipientId;
+    if (!uidA || !uidB || uidB === 'support') return null;
+    const a = String(uidA);
+    const b = String(uidB);
+    return a < b ? `t_${a}_${b}` : `t_${b}_${a}`;
+  })();
+
+
   const title = room?.title || profile?.userName || 'StayMate chat';
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -32,21 +51,42 @@ export default function ChatScreen({ route, navigation }) {
   const readReceiptsEnabled = preferences?.readReceipts !== false;
   const recipientOnline = isUserOnline(recipientPresence?.lastSeen, recipientPresence?.online);
 
-  const threadMessages = useMemo(
-    () => [...messages].filter((message) => message.threadId === threadId).sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0)),
-    [messages, threadId]
-  );
+  const threadMessages = useMemo(() => {
+    if (!canonicalThreadId) return [];
+
+    const canonical = [...messages]
+      .filter((message) => message.threadId === canonicalThreadId)
+      .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+
+    // Fallback: if threadId was stored inconsistently, also try the swapped version.
+    if (canonical.length) return canonical;
+
+    const uidA = user?.id;
+    const uidB = resolvedRecipientId;
+    if (!uidA || !uidB) return canonical;
+
+    const swapped = (() => {
+      const a = String(uidB);
+      const b = String(uidA);
+      const swappedThreadId = a < b ? `t_${a}_${b}` : `t_${b}_${a}`;
+      return [...messages]
+        .filter((message) => message.threadId === swappedThreadId)
+        .sort((x, y) => Number(x.createdAt || 0) - Number(y.createdAt || 0));
+    })();
+
+    return swapped;
+  }, [messages, canonicalThreadId, resolvedRecipientId, user?.id]);
 
   useEffect(() => {
     if (profile?.id) recordRecentlyViewed(profile, 'roommate').catch(() => {});
   }, [profile?.id]);
 
   useEffect(() => {
-    if (!recipientId || recipientId === 'support') return undefined;
-    return onSnapshot(doc(firestore, 'users', recipientId), (snapshot) => {
+    if (!resolvedRecipientId || resolvedRecipientId === 'support') return undefined;
+    return onSnapshot(doc(firestore, 'users', resolvedRecipientId), (snapshot) => {
       if (snapshot.exists()) setRecipientPresence(snapshot.data());
     }, () => {});
-  }, [recipientId]);
+  }, [resolvedRecipientId]);
 
   useEffect(() => {
     threadMessages.filter((message) => message.senderId !== user?.id && !(message.readBy || []).includes(user?.id)).forEach((message) => {
@@ -55,18 +95,38 @@ export default function ChatScreen({ route, navigation }) {
   }, [threadMessages.length, user?.id]);
 
   async function submit(imageUrl = '') {
-    if (!text.trim() && !imageUrl) return;
+    console.log('[ChatScreen] submit called, canonicalThreadId:', canonicalThreadId, 'resolvedRecipientId:', resolvedRecipientId, 'text:', text);
+    if (!canonicalThreadId) {
+      console.error('[ChatScreen] No canonicalThreadId available');
+      return;
+    }
+    if (!text.trim() && !imageUrl) {
+      console.error('[ChatScreen] No text or image to send');
+      return;
+    }
+    if (!resolvedRecipientId || resolvedRecipientId === 'support') {
+      console.error('[ChatScreen] Invalid recipientId:', resolvedRecipientId);
+      return;
+    }
     setSending(true);
-    await sendMessage({ threadId, recipientId, text: text.trim(), imageUrl });
-    setText('');
-    setSending(false);
+    try {
+      await sendMessage({ threadId: canonicalThreadId, recipientId: resolvedRecipientId, text: text.trim(), imageUrl });
+      setText('');
+      console.log('[ChatScreen] Message sent successfully');
+    } catch (error) {
+      console.error('[ChatScreen] Failed to send message:', error);
+      alert(error.message || 'Failed to send message. Please try again.');
+    } finally {
+      setSending(false);
+    }
   }
 
   async function attachImage() {
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.7 });
     if (result.canceled) return;
+    if (!canonicalThreadId) return;
     setSending(true);
-    const url = await uploadImageAsync(result.assets[0].uri, `messages/${threadId}-${Date.now()}.jpg`);
+    const url = await uploadImageAsync(result.assets[0].uri, `messages/${canonicalThreadId}-${Date.now()}.jpg`);
     await submit(url);
     setSending(false);
   }

@@ -20,20 +20,12 @@ import {
   where,
   writeBatch
 } from 'firebase/firestore';
-import { firestore } from '../config/firebase';
+import { firestore, firebaseAuth } from '../config/firebase';
 import { useAuth } from './AuthContext';
 import { useLocationContext } from './LocationContext';
 import { rankRoommates } from '../utils/matching';
 import { filterByRadius, sortByDistance, withDistance } from '../utils/location';
-import {
-  demoMessages,
-  demoNotifications,
-  demoPosts,
-  demoReviews,
-  demoRooms,
-  demoRoommates,
-  makeLocalId
-} from '../data/demoData';
+import { makeLocalId } from '../data/demoData';
 
 const DataContext = createContext(null);
 const LOCAL_DATA_PREFIX = 'staymate.localData.';
@@ -68,7 +60,8 @@ function visibleRooms(items, district) {
 }
 
 function visibleRoommates(items, district) {
-  return sortNewest(uniqueById(items).filter((profile) => !district || profile.preferredDistrict === district));
+  const target = normalizeDistrict(district);
+  return sortNewest(uniqueById(items).filter((profile) => !target || normalizeDistrict(profile.preferredDistrict) === target));
 }
 
 function userIdFor(user) {
@@ -92,16 +85,16 @@ export function DataProvider({ children }) {
   const { district, coords, radiusKm } = useLocationContext();
   const [firestoreRooms, setFirestoreRooms] = useState([]);
   const [myListings, setMyListings] = useState([]);
-  const [roommates, setRoommates] = useState(demoRoommates);
+  const [roommates, setRoommates] = useState([]);
   const [favorites, setFavorites] = useState([]);
   const [savedPosts, setSavedPosts] = useState([]);
   const [likedPosts, setLikedPosts] = useState([]);
   const [recentlyViewed, setRecentlyViewed] = useState([]);
   const [searchHistory, setSearchHistory] = useState([]);
-  const [posts, setPosts] = useState(demoPosts);
-  const [reviews, setReviews] = useState(demoReviews);
-  const [messages, setMessages] = useState(demoMessages);
-  const [notifications, setNotifications] = useState(demoNotifications);
+  const [posts, setPosts] = useState([]);
+  const [reviews, setReviews] = useState([]);
+  const [messages, setMessages] = useState([]);
+  const [notifications, setNotifications] = useState([]);
   const [preferences, setPreferences] = useState({});
   const [loadingData, setLoadingData] = useState(true);
 
@@ -121,12 +114,12 @@ export function DataProvider({ children }) {
         setLikedPosts(saved.likedPosts || []);
         setRecentlyViewed(saved.recentlyViewed || []);
         setSearchHistory(saved.searchHistory || []);
-        setMessages(saved.messages?.length ? saved.messages : demoMessages);
-        setNotifications(saved.notifications?.length ? saved.notifications : demoNotifications);
+        setMessages(saved.messages || []);
+        setNotifications(saved.notifications || []);
         setPreferences(saved.preferences || {});
       } catch (_error) {
-        setMessages(demoMessages);
-        setNotifications(demoNotifications);
+        setMessages([]);
+        setNotifications([]);
       }
       setLoadingData(false);
     }
@@ -190,29 +183,69 @@ export function DataProvider({ children }) {
     const owned = query(collection(firestore, 'accommodations'), where('ownerId', '==', user.id));
     return onSnapshot(owned, (snap) => {
       setMyListings(sortNewest(withId(snap).filter((room) => !room.deleted)));
-    }, () => setMyListings([]));
+    }, (error) => {
+      console.error('[DataContext] My listings query error:', error);
+      setMyListings([]);
+    });
   }, [user?.id, user?.offline]);
 
   useEffect(() => {
-    const q = query(collection(firestore, 'roommates'), where('preferredDistrict', '==', district), orderBy('createdAt', 'desc'));
-    return onSnapshot(q, (snap) => {
-      setRoommates(visibleRoommates([...withId(snap), ...demoRoommates], district));
-    }, () => {});
-  }, [district]);
+    console.log('[DataContext] Roommates query effect, firebaseReady:', firebaseReady, 'canUseFirestore:', canUseFirestore(user), 'district:', district);
+    
+    if (!firebaseReady || !canUseFirestore(user)) {
+      console.log('[DataContext] Skipping roommates query - Firebase not ready or cannot use Firestore');
+      setRoommates([]);
+      return undefined;
+    }
+
+    let unsubscribe = () => {};
+    try {
+      const q = query(collection(firestore, 'roommates'), orderBy('createdAt', 'desc'));
+      console.log('[DataContext] Setting up roommates query (without district filter)');
+      unsubscribe = onSnapshot(q, (snap) => {
+        console.log('[DataContext] Roommates snapshot received, count:', snap.size);
+        setRoommates(visibleRoommates(withId(snap), district));
+      }, (error) => {
+        console.error('[DataContext] Roommates query error:', error);
+        setRoommates([]);
+      });
+    } catch (error) {
+      console.error('[DataContext] Roommates query setup error:', error);
+      setRoommates([]);
+    }
+
+    return () => unsubscribe();
+  }, [firebaseReady, user?.id, user?.offline, district]);
 
   useEffect(() => {
+    if (!firebaseReady || !canUseFirestore(user)) {
+      setPosts([]);
+      return undefined;
+    }
+
     const unsub = onSnapshot(query(collection(firestore, 'posts'), orderBy('createdAt', 'desc'), limit(100)), (snap) => {
-      setPosts(sortNewest(uniqueById([...withId(snap), ...demoPosts])));
-    }, () => {});
+      setPosts(sortNewest(withId(snap)));
+    }, (error) => {
+      console.error('[DataContext] Posts query error:', error);
+      setPosts([]);
+    });
     return unsub;
-  }, []);
+  }, [firebaseReady, user?.id, user?.offline]);
 
   useEffect(() => {
+    if (!firebaseReady || !canUseFirestore(user)) {
+      setReviews([]);
+      return undefined;
+    }
+
     const unsub = onSnapshot(query(collection(firestore, 'reviews'), orderBy('createdAt', 'desc'), limit(100)), (snap) => {
-      setReviews(sortNewest(uniqueById([...withId(snap), ...demoReviews])));
-    }, () => {});
+      setReviews(sortNewest(withId(snap)));
+    }, (error) => {
+      console.error('[DataContext] Reviews query error:', error);
+      setReviews([]);
+    });
     return unsub;
-  }, []);
+  }, [firebaseReady, user?.id, user?.offline]);
 
   useEffect(() => {
     if (!canUseFirestore(user)) {
@@ -221,8 +254,8 @@ export function DataProvider({ children }) {
       setLikedPosts([]);
       setRecentlyViewed([]);
       setSearchHistory([]);
-      setMessages(demoMessages);
-      setNotifications(demoNotifications);
+      setMessages([]);
+      setNotifications([]);
       setPreferences({});
       return undefined;
     }
@@ -230,14 +263,17 @@ export function DataProvider({ children }) {
     const uid = user.id;
     const userRoot = doc(firestore, 'users', uid);
     const listeners = [
-      onSnapshot(query(collection(userRoot, 'favorites'), orderBy('createdAt', 'desc')), (snap) => setFavorites(withId(snap)), () => {}),
-      onSnapshot(query(collection(userRoot, 'savedPosts'), orderBy('createdAt', 'desc')), (snap) => setSavedPosts(withId(snap)), () => {}),
-      onSnapshot(query(collection(userRoot, 'likedPosts'), orderBy('createdAt', 'desc')), (snap) => setLikedPosts(withId(snap)), () => {}),
-      onSnapshot(query(collection(userRoot, 'recentlyViewed'), orderBy('viewedAt', 'desc'), limit(20)), (snap) => setRecentlyViewed(withId(snap)), () => {}),
-      onSnapshot(query(collection(userRoot, 'searchHistory'), orderBy('createdAt', 'desc'), limit(20)), (snap) => setSearchHistory(withId(snap)), () => {}),
-      onSnapshot(query(collection(userRoot, 'notifications'), orderBy('createdAt', 'desc')), (snap) => setNotifications(sortNewest(uniqueById([...withId(snap), ...demoNotifications]))), () => {}),
-      onSnapshot(query(collection(firestore, 'messages'), where('participants', 'array-contains', uid), orderBy('createdAt', 'desc')), (snap) => setMessages(sortNewest(uniqueById([...withId(snap), ...demoMessages]))), () => {}),
-      onSnapshot(doc(userRoot, 'private', 'preferences'), (snap) => setPreferences(snap.exists() ? snap.data() : {}), () => {})
+      onSnapshot(query(collection(userRoot, 'favorites'), orderBy('createdAt', 'desc')), (snap) => setFavorites(withId(snap)), (error) => { console.error('[DataContext] Favorites error:', error); }),
+      onSnapshot(query(collection(userRoot, 'savedPosts'), orderBy('createdAt', 'desc')), (snap) => setSavedPosts(withId(snap)), (error) => { console.error('[DataContext] Saved posts error:', error); }),
+      onSnapshot(query(collection(userRoot, 'likedPosts'), orderBy('createdAt', 'desc')), (snap) => setLikedPosts(withId(snap)), (error) => { console.error('[DataContext] Liked posts error:', error); }),
+      onSnapshot(query(collection(userRoot, 'recentlyViewed'), orderBy('viewedAt', 'desc'), limit(20)), (snap) => setRecentlyViewed(withId(snap)), (error) => { console.error('[DataContext] Recently viewed error:', error); }),
+      onSnapshot(query(collection(userRoot, 'searchHistory'), orderBy('createdAt', 'desc'), limit(20)), (snap) => setSearchHistory(withId(snap)), (error) => { console.error('[DataContext] Search history error:', error); }),
+      onSnapshot(query(collection(userRoot, 'notifications'), orderBy('createdAt', 'desc')), (snap) => setNotifications(sortNewest(withId(snap))), (error) => { console.error('[DataContext] Notifications error:', error); }),
+      onSnapshot(query(collection(firestore, 'messages'), where('participants', 'array-contains', uid), orderBy('createdAt', 'desc')), (snap) => {
+        console.log('[DataContext] Messages snapshot received, count:', snap.size, 'for user:', uid);
+        setMessages(sortNewest(withId(snap)));
+      }, (error) => { console.error('[DataContext] Messages error:', error); }),
+      onSnapshot(doc(userRoot, 'private', 'preferences'), (snap) => setPreferences(snap.exists() ? snap.data() : {}), (error) => { console.error('[DataContext] Preferences error:', error); })
     ];
     return () => listeners.forEach((unsub) => unsub());
   }, [user?.id, user?.offline]);
@@ -257,7 +293,7 @@ export function DataProvider({ children }) {
       deleted: false,
       updatedAt: serverTimestamp()
     };
-    if (payload.id && !String(payload.id).startsWith('demo-')) {
+    if (payload.id) {
       await setDoc(doc(firestore, 'accommodations', payload.id), base, { merge: true });
       return payload.id;
     }
@@ -266,12 +302,33 @@ export function DataProvider({ children }) {
   }
 
   async function deleteRoom(id) {
-    if (String(id).startsWith('demo-')) return;
-    await updateDoc(doc(firestore, 'accommodations', id), { deleted: true, status: 'deleted', deletedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    try {
+      await updateDoc(doc(firestore, 'accommodations', id), { deleted: true, status: 'deleted', deletedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    } catch (error) {
+      console.error('[DataContext] Failed to delete room:', error);
+      throw error;
+    }
   }
 
   async function saveRoommateProfile(payload) {
+    console.log('[DataContext] saveRoommateProfile called, firebaseReady:', firebaseReady, 'user:', user);
+    
+    if (!firebaseReady) {
+      console.error('[DataContext] Firebase not ready, cannot save roommate profile');
+      throw new Error('Firebase is not ready. Please wait a moment and try again.');
+    }
+
     const uid = userIdFor(user);
+    if (!uid) {
+      console.error('[DataContext] No user ID available');
+      throw new Error('User ID is required to save roommate profile');
+    }
+
+    if (!canUseFirestore(user)) {
+      console.error('[DataContext] Cannot use Firestore for user:', uid);
+      throw new Error('Cannot save profile while offline or with local user account');
+    }
+
     const base = {
       ...payload,
       budget: Number(payload.budget),
@@ -281,13 +338,31 @@ export function DataProvider({ children }) {
       matchSettings: payload.matchSettings || {},
       updatedAt: serverTimestamp()
     };
-    if (payload.id && !String(payload.id).startsWith('demo-')) {
-      await setDoc(doc(firestore, 'roommates', payload.id), base, { merge: true });
-    } else {
-      await addDoc(collection(firestore, 'roommates'), { ...base, createdAt: serverTimestamp() });
+
+    console.log('[DataContext] Saving roommate profile for user:', uid, 'payload:', base);
+
+    let profileId;
+    try {
+      if (payload.id) {
+        console.log('[DataContext] Updating existing roommate profile:', payload.id);
+        await setDoc(doc(firestore, 'roommates', payload.id), base, { merge: true });
+        profileId = payload.id;
+      } else {
+        console.log('[DataContext] Creating new roommate profile');
+        const docRef = await addDoc(collection(firestore, 'roommates'), { ...base, createdAt: serverTimestamp() });
+        profileId = docRef.id;
+        console.log('[DataContext] Created roommate profile with ID:', profileId);
+      }
+
+      await updateUserPreferences({ roommatePreferences: base, roommateSettings: base.matchSettings });
+      await createNotification({ title: 'Roommate profile live', body: 'Your compatibility profile is now visible to nearby students.', type: 'profile' });
+
+      console.log('[DataContext] Roommate profile saved successfully:', profileId);
+      return profileId;
+    } catch (error) {
+      console.error('[DataContext] Failed to save roommate profile:', error);
+      throw new Error(`Failed to save roommate profile: ${error.message}`);
     }
-    await updateUserPreferences({ roommatePreferences: base, roommateSettings: base.matchSettings });
-    await createNotification({ title: 'Roommate profile live', body: 'Your compatibility profile is now visible to nearby students.', type: 'profile' });
   }
 
   async function toggleFavorite(targetId, type) {
@@ -306,14 +381,22 @@ export function DataProvider({ children }) {
       const batch = writeBatch(firestore);
       batch.delete(userRef);
       batch.delete(rootRef);
-      await batch.commit().catch(() => {});
+      try {
+        await batch.commit();
+      } catch (error) {
+        console.error('[DataContext] Failed to remove favorite:', error);
+      }
       return false;
     }
     const remoteFavorite = { userId: uid, targetId, type, createdAt: serverTimestamp() };
     const batch = writeBatch(firestore);
     batch.set(userRef, remoteFavorite, { merge: true });
     batch.set(rootRef, remoteFavorite, { merge: true });
-    await batch.commit().catch(() => {});
+    try {
+      await batch.commit();
+    } catch (error) {
+      console.error('[DataContext] Failed to add favorite:', error);
+    }
     return true;
   }
 
@@ -360,33 +443,24 @@ export function DataProvider({ children }) {
 
     const likedRef = doc(firestore, 'users', uid, 'likedPosts', postId);
     const rootLikeRef = doc(firestore, 'likes', `${uid}_${postId}`);
-    if (String(postId).startsWith('demo-')) {
-      const batch = writeBatch(firestore);
-      if (liked) {
-        batch.delete(likedRef);
-        batch.delete(rootLikeRef);
-      } else {
-        const payload = { userId: uid, postId, createdAt: serverTimestamp() };
-        batch.set(likedRef, payload);
-        batch.set(rootLikeRef, payload);
-      }
-      await batch.commit().catch(() => {});
-      return;
-    }
     const postRef = doc(firestore, 'posts', postId);
-    await runTransaction(firestore, async (transaction) => {
-      const liked = await transaction.get(likedRef);
-      if (liked.exists()) {
-        transaction.delete(likedRef);
-        transaction.delete(rootLikeRef);
-        transaction.set(postRef, { likeCount: increment(-1), likes: arrayRemove(uid), updatedAt: serverTimestamp() }, { merge: true });
-      } else {
-        const payload = { userId: uid, postId, createdAt: serverTimestamp() };
-        transaction.set(likedRef, payload);
-        transaction.set(rootLikeRef, payload);
-        transaction.set(postRef, { likeCount: increment(1), likes: arrayUnion(uid), updatedAt: serverTimestamp() }, { merge: true });
-      }
-    }).catch(() => {});
+    try {
+      await runTransaction(firestore, async (transaction) => {
+        const liked = await transaction.get(likedRef);
+        if (liked.exists()) {
+          transaction.delete(likedRef);
+          transaction.delete(rootLikeRef);
+          transaction.set(postRef, { likeCount: increment(-1), likes: arrayRemove(uid), updatedAt: serverTimestamp() }, { merge: true });
+        } else {
+          const payload = { userId: uid, postId, createdAt: serverTimestamp() };
+          transaction.set(likedRef, payload);
+          transaction.set(rootLikeRef, payload);
+          transaction.set(postRef, { likeCount: increment(1), likes: arrayUnion(uid), updatedAt: serverTimestamp() }, { merge: true });
+        }
+      });
+    } catch (error) {
+      console.error('[DataContext] Failed to toggle post like:', error);
+    }
   }
 
   function hasLikedPost(postId) {
@@ -403,7 +477,11 @@ export function DataProvider({ children }) {
     const batch = writeBatch(firestore);
     batch.set(doc(firestore, 'users', uid, 'savedPosts', postId), remotePayload, { merge: true });
     batch.set(doc(firestore, 'savedPosts', `${uid}_${postId}`), remotePayload, { merge: true });
-    await batch.commit().catch(() => {});
+    try {
+      await batch.commit();
+    } catch (error) {
+      console.error('[DataContext] Failed to save post:', error);
+    }
   }
 
   async function unsavePost(postId) {
@@ -414,7 +492,11 @@ export function DataProvider({ children }) {
     const batch = writeBatch(firestore);
     batch.delete(doc(firestore, 'users', uid, 'savedPosts', postId));
     batch.delete(doc(firestore, 'savedPosts', `${uid}_${postId}`));
-    await batch.commit().catch(() => {});
+    try {
+      await batch.commit();
+    } catch (error) {
+      console.error('[DataContext] Failed to unsave post:', error);
+    }
   }
 
   async function toggleSavedPost(postId) {
@@ -434,11 +516,12 @@ export function DataProvider({ children }) {
   async function addComment(postId, body) {
     const uid = userIdFor(user);
     const comment = { id: makeLocalId('comment'), authorId: uid, authorName: user?.name || 'StayMate member', body, createdAt: Date.now() };
-    if (String(postId).startsWith('demo-')) {
-      setPosts((current) => current.map((post) => post.id === postId ? { ...post, comments: [...(post.comments || []), comment], commentCount: Number(post.commentCount || (post.comments || []).length) + 1 } : post));
-      return;
+    try {
+      await updateDoc(doc(firestore, 'posts', postId), { comments: arrayUnion(comment), commentCount: increment(1), updatedAt: serverTimestamp() });
+    } catch (error) {
+      console.error('[DataContext] Failed to add comment:', error);
+      throw error;
     }
-    await updateDoc(doc(firestore, 'posts', postId), { comments: arrayUnion(comment), commentCount: increment(1), updatedAt: serverTimestamp() });
   }
 
   async function addReview(targetId, rating, body, recipientId = '') {
@@ -451,13 +534,35 @@ export function DataProvider({ children }) {
       body,
       createdAt: serverTimestamp()
     };
-    const ref = await addDoc(collection(firestore, 'reviews'), review);
-    await setDoc(doc(firestore, 'users', userIdFor(user), 'reviewsWritten', ref.id), { ...review, reviewId: ref.id }, { merge: true });
-    if (recipientId) await setDoc(doc(firestore, 'users', recipientId, 'reviewsReceived', ref.id), { ...review, reviewId: ref.id }, { merge: true });
+    try {
+      const ref = await addDoc(collection(firestore, 'reviews'), review);
+      await setDoc(doc(firestore, 'users', userIdFor(user), 'reviewsWritten', ref.id), { ...review, reviewId: ref.id }, { merge: true });
+      if (recipientId) await setDoc(doc(firestore, 'users', recipientId, 'reviewsReceived', ref.id), { ...review, reviewId: ref.id }, { merge: true });
+    } catch (error) {
+      console.error('[DataContext] Failed to add review:', error);
+      throw error;
+    }
   }
 
   async function sendMessage({ threadId, recipientId, text, imageUrl = '' }) {
+    console.log('[DataContext] sendMessage called, firebaseReady:', firebaseReady, 'canUseFirestore:', canUseFirestore(user), 'threadId:', threadId, 'senderId:', user?.id, 'recipientId:', recipientId);
+    
+    if (!firebaseReady) {
+      console.error('[DataContext] Firebase not ready, cannot send message');
+      throw new Error('Firebase is not ready. Please wait a moment and try again.');
+    }
+
     const uid = userIdFor(user);
+    if (!uid) {
+      console.error('[DataContext] No user ID available for sending message');
+      throw new Error('User ID is required to send messages');
+    }
+
+    if (!canUseFirestore(user)) {
+      console.error('[DataContext] Cannot use Firestore for user:', uid);
+      throw new Error('Cannot send messages while offline or with local user account');
+    }
+
     const message = {
       id: makeLocalId('message'),
       threadId,
@@ -473,25 +578,41 @@ export function DataProvider({ children }) {
       createdAt: now(),
       updatedAt: now()
     };
-    setMessages((current) => sortNewest(uniqueById([...current, message])));
-    if (!canUseFirestore(user)) return message.id;
+
+    console.log('[DataContext] Sending message to Firestore:', { threadId, senderId: uid, recipientId, participants: message.participants });
 
     const { id, ...remoteMessage } = message;
-    const created = await addDoc(collection(firestore, 'messages'), {
-      ...remoteMessage,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    }).catch(() => null);
-    return created?.id || message.id;
+    try {
+      const created = await addDoc(collection(firestore, 'messages'), {
+        ...remoteMessage,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      console.log('[DataContext] Message saved to Firestore with ID:', created.id);
+      setMessages((current) => sortNewest(uniqueById([...current, { ...message, id: created.id }])));
+      return created.id;
+    } catch (error) {
+      console.error('[DataContext] Failed to save message to Firestore:', error);
+      throw new Error(`Failed to send message: ${error.message}`);
+    }
   }
 
   async function markMessageRead(messageId) {
+    console.log('[DataContext] markMessageRead called, messageId:', messageId, 'userId:', user?.id);
     const uid = userIdFor(user);
     setMessages((current) => current.map((message) => message.id === messageId
       ? { ...message, readBy: Array.from(new Set([...(message.readBy || []), uid])), status: 'read' }
       : message));
-    if (!canUseFirestore(user)) return;
-    await updateDoc(doc(firestore, 'messages', messageId), { readBy: arrayUnion(uid), [`readAt.${uid}`]: serverTimestamp(), status: 'read', updatedAt: serverTimestamp() }).catch(() => {});
+    if (!canUseFirestore(user)) {
+      console.log('[DataContext] Skipping Firestore update for markMessageRead - cannot use Firestore');
+      return;
+    }
+    try {
+      await updateDoc(doc(firestore, 'messages', messageId), { readBy: arrayUnion(uid), [`readAt.${uid}`]: serverTimestamp(), status: 'read', updatedAt: serverTimestamp() });
+      console.log('[DataContext] Message marked as read in Firestore:', messageId);
+    } catch (error) {
+      console.error('[DataContext] Failed to mark message read:', error);
+    }
   }
 
   async function createNotification(payload) {
@@ -501,19 +622,23 @@ export function DataProvider({ children }) {
     const batch = writeBatch(firestore);
     batch.set(userRef, notification);
     batch.set(doc(firestore, 'notifications', userRef.id), { ...notification, notificationId: userRef.id });
-    await batch.commit();
+    try {
+      await batch.commit();
+    } catch (error) {
+      console.error('[DataContext] Failed to create notification:', error);
+    }
   }
 
   async function markNotificationRead(id) {
-    if (String(id).startsWith('demo-')) {
-      setNotifications((current) => current.map((item) => item.id === id ? { ...item, read: true } : item));
-      return;
-    }
     const uid = userIdFor(user);
     const batch = writeBatch(firestore);
     batch.set(doc(firestore, 'users', uid, 'notifications', id), { read: true, readAt: serverTimestamp() }, { merge: true });
     batch.set(doc(firestore, 'notifications', id), { read: true, readAt: serverTimestamp() }, { merge: true });
-    await batch.commit();
+    try {
+      await batch.commit();
+    } catch (error) {
+      console.error('[DataContext] Failed to mark notification read:', error);
+    }
   }
 
   async function recordRecentlyViewed(target, type) {
@@ -523,7 +648,8 @@ export function DataProvider({ children }) {
     const id = `${type}_${targetId}`;
     const payload = { id, userId: uid, targetId, type, title: target?.title || target?.userName || '', viewedAt: now() };
     setRecentlyViewed((current) => uniqueById([payload, ...current]).slice(0, 20));
-    if (!canUseFirestore(user)) return;
+    console.log('[DataContext] recordRecentlyViewed - firebaseReady:', firebaseReady, 'canUseFirestore:', canUseFirestore(user), 'firebaseAuth.currentUser:', !!firebaseAuth.currentUser, 'uid:', uid);
+    if (!firebaseReady || !canUseFirestore(user) || !firebaseAuth.currentUser) return;
 
     const remotePayload = { userId: uid, targetId, type, title: target?.title || target?.userName || '', viewedAt: serverTimestamp() };
     const batch = writeBatch(firestore);
@@ -532,17 +658,26 @@ export function DataProvider({ children }) {
     if (type === 'accommodation' || type === 'room') {
       batch.set(doc(firestore, 'accommodations', targetId), { viewCount: increment(1), updatedAt: serverTimestamp() }, { merge: true });
     }
-    await batch.commit().catch(() => {});
+    try {
+      await batch.commit();
+    } catch (error) {
+      console.error('[DataContext] Failed to record recently viewed:', error);
+    }
   }
 
   async function recordSearch(payload) {
     const uid = userIdFor(user);
+    if (!firebaseReady || !canUseFirestore(user)) return;
     const search = { userId: uid, term: payload.term || '', filters: payload.filters || {}, type: payload.type || 'rooms', district: payload.district || district, createdAt: serverTimestamp() };
     const userRef = doc(collection(firestore, 'users', uid, 'searchHistory'));
     const batch = writeBatch(firestore);
     batch.set(userRef, search);
     batch.set(doc(firestore, 'searchHistory', userRef.id), { ...search, searchId: userRef.id });
-    await batch.commit();
+    try {
+      await batch.commit();
+    } catch (error) {
+      console.error('[DataContext] Failed to record search:', error);
+    }
   }
 
   async function clearSearchHistory() {
@@ -551,21 +686,35 @@ export function DataProvider({ children }) {
     const batch = writeBatch(firestore);
     refs.forEach((ref) => batch.delete(ref));
     searchHistory.forEach((item) => batch.delete(doc(firestore, 'searchHistory', item.id)));
-    await batch.commit();
+    try {
+      await batch.commit();
+    } catch (error) {
+      console.error('[DataContext] Failed to clear search history:', error);
+    }
   }
 
   async function updateUserPreferences(updates) {
     const uid = userIdFor(user);
-    await setDoc(doc(firestore, 'users', uid, 'private', 'preferences'), { ...updates, updatedAt: serverTimestamp() }, { merge: true });
-    await setDoc(doc(firestore, 'users', uid), { preferences: { ...preferences, ...updates }, updatedAt: serverTimestamp() }, { merge: true });
+    try {
+      await setDoc(doc(firestore, 'users', uid, 'private', 'preferences'), { ...updates, updatedAt: serverTimestamp() }, { merge: true });
+      await setDoc(doc(firestore, 'users', uid), { preferences: { ...preferences, ...updates }, updatedAt: serverTimestamp() }, { merge: true });
+    } catch (error) {
+      console.error('[DataContext] Failed to update user preferences:', error);
+      throw error;
+    }
   }
 
   async function restoreFavoriteItems() {
-    const refs = favorites.map((item) => {
-      const collectionName = item.type === 'roommate' ? 'roommates' : item.type === 'post' ? 'posts' : 'accommodations';
-      return getDoc(doc(firestore, collectionName, item.targetId));
-    });
-    return Promise.all(refs);
+    try {
+      const refs = favorites.map((item) => {
+        const collectionName = item.type === 'roommate' ? 'roommates' : item.type === 'post' ? 'posts' : 'accommodations';
+        return getDoc(doc(firestore, collectionName, item.targetId));
+      });
+      return await Promise.all(refs);
+    } catch (error) {
+      console.error('[DataContext] Failed to restore favorite items:', error);
+      return [];
+    }
   }
 
   const origin = coords?.latitude && coords?.longitude
@@ -576,9 +725,7 @@ export function DataProvider({ children }) {
     const merged = uniqueById([...firestoreRooms, ...myListings]);
     const active = sortNewest(merged.filter((room) => !room.deleted && room.status !== 'deleted'));
     const inDistrict = visibleRooms(active, district);
-    if (inDistrict.length) return inDistrict;
-    if (active.length) return active;
-    return visibleRooms(demoRooms, district);
+    return inDistrict;
   }, [firestoreRooms, myListings, district]);
 
   const landlordListings = useMemo(() => myListings, [myListings]);
@@ -623,9 +770,14 @@ export function DataProvider({ children }) {
     const grouped = new Map();
 
     messages.forEach((message) => {
-      const otherId = message.participants?.find((id) => id !== uid) || message.recipientId;
+      const participants = Array.isArray(message.participants) ? message.participants : [];
+      const otherId = participants.find((id) => id !== uid) || message.recipientId;
       if (!otherId) return;
-      const key = message.threadId || otherId;
+
+      // Prefer server/client deterministic threadId; fall back only when missing.
+      const key = (message.threadId && String(message.threadId).length)
+        ? message.threadId
+        : `t_${[uid, otherId].sort().join('_')}`;
       const existing = grouped.get(key);
       const createdAt = Number(message.createdAt || 0);
       const unread = message.senderId !== uid && !(message.readBy || []).includes(uid) ? 1 : 0;

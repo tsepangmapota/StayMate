@@ -38,7 +38,10 @@ export function AuthProvider({ children }) {
           try {
             const response = await api.get('/auth/firebase-token');
             await signInWithCustomToken(firebaseAuth, response.data.firebaseToken);
-          } catch (_error) {}
+            console.log('[AuthContext] Firebase custom token sign-in successful');
+          } catch (error) {
+            console.error('[AuthContext] Firebase custom token sign-in failed:', error);
+          }
         }
       }
     }

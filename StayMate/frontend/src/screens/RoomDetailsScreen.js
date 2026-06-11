@@ -44,7 +44,7 @@ export default function RoomDetailsScreen({ route, navigation }) {
         </View>
         <GlassCard style={styles.heroPanel}>
           <View style={styles.labelRow}>
-            <Pill icon="home-check" label={room.availability === false ? 'Waitlist' : 'Available now'} />
+            <Pill icon="home" label={room.availability === false ? 'Waitlist' : 'Available now'} />
             <Pill icon="star" label={`${averageRating.toFixed(1)} Rating`} />
           </View>
           <Text style={styles.title}>{room.title || 'Luxury Student Apartment'}</Text>

@@ -10,7 +10,7 @@ const iconByType = {
   match: 'account-heart',
   nearby: 'map-marker-radius',
   message: 'message-text',
-  listing: 'home-check',
+  listing: 'home',
   profile: 'badge-account'
 };
 

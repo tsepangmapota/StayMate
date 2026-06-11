@@ -25,6 +25,7 @@ import NotificationsScreen from '../screens/NotificationsScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import LandlordListingsScreen from '../screens/landlord/LandlordListingsScreen';
 import LandlordAnalyticsScreen from '../screens/landlord/LandlordAnalyticsScreen';
+import LandlordMessagesScreen from '../screens/landlord/LandlordMessagesScreen';
 
 const Stack = createNativeStackNavigator();
 const Tabs = createBottomTabNavigator();
@@ -113,7 +114,7 @@ function StudentTabNavigator() {
 function LandlordTabNavigator() {
   const tabs = [
     { name: 'Listings', component: LandlordListingsScreen, icon: 'home-city-outline' },
-    { name: 'Messages', component: MessagesScreen, icon: 'message-text-outline' },
+    { name: 'Messages', component: LandlordMessagesScreen, icon: 'message-text-outline' },
     { name: 'Analytics', component: LandlordAnalyticsScreen, icon: 'chart-line' },
     { name: 'Profile', component: ProfileScreen, icon: 'account-circle' }
   ];

@@ -101,9 +101,8 @@ export default function MessagesScreen({ navigation }) {
                   presence={presenceMap[thread.recipientId]}
                   onPress={() =>
                     navigation.navigate('Chat', {
-                      threadId: thread.threadId,
                       recipientId: thread.recipientId,
-                      profile: { userName: thread.recipientName, id: thread.threadId }
+                      profile: { userName: thread.recipientName, id: thread.recipientId }
                     })
                   }
                 />

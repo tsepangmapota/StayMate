@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
-import { HelperText, SegmentedButtons } from 'react-native-paper';
+import { HelperText, SegmentedButtons, Snackbar } from 'react-native-paper';
 import AppInput from '../components/AppInput';
 import { FadeIn, GlassCard, HeroPanel, PremiumButton } from '../components/Premium';
 import { useData } from '../context/DataContext';
@@ -21,16 +21,24 @@ export default function RoommateFormScreen({ navigation }) {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState(false);
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
 
   async function submit() {
+    console.log('[RoommateFormScreen] Submit called with form:', form);
     setLoading(true);
     setError('');
+    setSuccess(false);
     try {
-      await saveRoommateProfile(form);
-      navigation.goBack();
+      const profileId = await saveRoommateProfile(form);
+      console.log('[RoommateFormScreen] Profile saved successfully:', profileId);
+      setSuccess(true);
+      setTimeout(() => {
+        navigation.goBack();
+      }, 1500);
     } catch (e) {
-      setError(e.message);
+      console.error('[RoommateFormScreen] Failed to save profile:', e);
+      setError(e.message || 'Failed to save roommate profile. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -80,6 +88,14 @@ export default function RoommateFormScreen({ navigation }) {
         </GlassCard>
         </FadeIn>
       </ScrollView>
+      <Snackbar
+        visible={success}
+        onDismiss={() => setSuccess(false)}
+        duration={1500}
+        action={{ label: 'OK', onPress: () => setSuccess(false) }}
+      >
+        Roommate profile saved successfully!
+      </Snackbar>
     </KeyboardAvoidingView>
   );
 }

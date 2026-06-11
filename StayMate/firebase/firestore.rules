@@ -30,33 +30,27 @@ service cloud.firestore {
       allow create, update, delete: if isOwner(userId);
 
       match /likedPosts/{postId} {
-        allow read, delete: if isOwner(userId) && resource.data.userId == userId;
-        allow create, update: if isOwner(userId) && request.resource.data.userId == userId;
+        allow read, write: if isOwner(userId);
       }
 
       match /favorites/{itemId} {
-        allow read, delete: if isOwner(userId) && resource.data.userId == userId;
-        allow create, update: if isOwner(userId) && request.resource.data.userId == userId;
+        allow read, write: if isOwner(userId);
       }
 
       match /savedPosts/{postId} {
-        allow read, delete: if isOwner(userId) && resource.data.userId == userId;
-        allow create, update: if isOwner(userId) && request.resource.data.userId == userId;
+        allow read, write: if isOwner(userId);
       }
 
       match /recentlyViewed/{itemId} {
-        allow read, delete: if isOwner(userId) && resource.data.userId == userId;
-        allow create, update: if isOwner(userId) && request.resource.data.userId == userId;
+        allow read, write: if signedIn();
       }
 
       match /searchHistory/{searchId} {
-        allow read, delete: if isOwner(userId) && resource.data.userId == userId;
-        allow create, update: if isOwner(userId) && request.resource.data.userId == userId;
+        allow read, write: if isOwner(userId);
       }
 
       match /notifications/{notificationId} {
-        allow read, update, delete: if isOwner(userId) && resource.data.userId == userId;
-        allow create: if isOwner(userId) && request.resource.data.userId == userId;
+        allow read, write: if isOwner(userId);
       }
 
       match /reviewsWritten/{reviewId} {
@@ -115,8 +109,7 @@ service cloud.firestore {
     }
 
     match /recentlyViewed/{viewId} {
-      allow read, delete: if ownsExisting('userId');
-      allow create, update: if ownsIncoming('userId');
+      allow read, write: if signedIn();
     }
 
     match /searchHistory/{searchId} {

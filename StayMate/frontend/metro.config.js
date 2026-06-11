@@ -29,4 +29,20 @@ config.resolver.blockList = [
 
 config.watchFolders = [path.resolve(__dirname)];
 
+// Reduce memory pressure during bundling.
+// Expo/Metro can spawn multiple worker processes; lowering parallelism helps
+// avoid “JavaScript heap out of memory” in constrained environments.
+config.maxWorkers = 1;
+
+// Avoid generating sourcemaps (can be very memory-heavy in large apps).
+config.transformer = {
+  ...(config.transformer || {}),
+  getTransformOptions: async () => ({
+    transform: { experimentalImportSupport: false },
+    preloadedModules: [],
+    sourceMaps: false,
+  }),
+};
+
 module.exports = config;
+
